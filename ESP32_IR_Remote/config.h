@@ -15,3 +15,7 @@
 // Reconnect behaviour
 #define RECONNECT_INTERVAL_MS   5000UL            // Wait between MQTT connection attempts
 #define OFFLINE_RESTART_MS      (5UL * 60UL * 1000UL) // Restart the ESP if offline this long
+
+// Repeated commands, e.g. "vol_up:5"
+#define MAX_REPEAT           20      // Upper limit for the repeat count
+#define REPEAT_GAP_MS        150     // Pause between repeated IR frames

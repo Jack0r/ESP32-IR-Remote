@@ -7,6 +7,7 @@
 
 #include "config.h"
 #include "secrets.h" // Credentials, see secrets.example.h
+#include "commands.h"
 
 // IRremote settings, must be defined before including the library
 #define DISABLE_CODE_FOR_RECEIVER // We only send, this saves flash and RAM
@@ -20,30 +21,59 @@ unsigned long lastMqttAttempt = 0;
 unsigned long offlineSince    = 0; // 0 = currently online
 
 // ---------------------------------------------------------------------------
-// IR
+// Commands
 // ---------------------------------------------------------------------------
 
-void handleCommand(int message) {
-  switch (message) {
-    case 1:  IrSender.sendNEC(0x7484, 0xFF, 0); Serial.println("-ON/OFF-"); break;
-    case 2:  IrSender.sendNEC(0x7080, 0xB9, 0); Serial.println("-MUTE-"); break;
-    case 3:  IrSender.sendNEC(0x7080, 0xEC, 0); Serial.println("-2.1/5.1-"); break;
-    case 4:  IrSender.sendNEC(0x7484, 0xC8, 0); Serial.println("-VolDN-"); break;
-    case 5:  IrSender.sendNEC(0x7080, 0xC7, 0); Serial.println("-VolUP-"); break;
-    case 6:  IrSender.sendNEC(0x7080, 0xC1, 0); Serial.println("-ChnLVL-"); break;
-    case 7:  IrSender.sendNEC(0x7080, 0xB4, 0); Serial.println("-AUX-"); break;
-    case 8:  IrSender.sendNEC(0x7080, 0xF9, 0); Serial.println("-RCA-"); break;
-    case 9:  IrSender.sendNEC(0x7080, 0xED, 0); Serial.println("-FM-"); break;
-    case 10: IrSender.sendNEC(0x7080, 0xBA, 0); Serial.println("-BT-"); break;
-    case 11: IrSender.sendNEC(0x7080, 0xEA, 0); Serial.println("-USB-"); break;
-    case 12: IrSender.sendNEC(0x7080, 0xAE, 0); Serial.println("-TunDN-"); break;
-    case 13: IrSender.sendNEC(0x7080, 0xAF, 0); Serial.println("-TunUP-"); break;
-    case 14: IrSender.sendNEC(0x7282, 0xA8, 0); Serial.println("-Scan-"); break;
-    default:
-      Serial.printf("[IR] Unknown command: %d\n", message);
-      mqtt.publish(TOPIC_STATUS, "error: unknown command");
-      break;
+void publishStatus(const char *fmt, const char *arg) {
+  char msg[64];
+  snprintf(msg, sizeof(msg), fmt, arg);
+  Serial.printf("[STATUS] %s\n", msg);
+  mqtt.publish(TOPIC_STATUS, msg);
+}
+
+// Finds a command by number ("5") or by name ("vol_up"), case-insensitive.
+const IrCommand *findCommand(const char *key) {
+  char *end;
+  long id = strtol(key, &end, 10);
+  bool isNumber = (end != key && *end == '\0');
+
+  for (size_t i = 0; i < IR_COMMAND_COUNT; i++) {
+    if (isNumber ? (IR_COMMANDS[i].id == id) : (strcasecmp(IR_COMMANDS[i].name, key) == 0)) {
+      return &IR_COMMANDS[i];
+    }
   }
+  return nullptr;
+}
+
+// Accepts "<number|name>" or "<number|name>:<repeat>", e.g. "5", "vol_up", "vol_up:5"
+void handleCommand(char *text) {
+  int repeat = 1;
+  char *colon = strchr(text, ':');
+  if (colon) {
+    *colon = '\0';
+    char *end;
+    long r = strtol(colon + 1, &end, 10);
+    if (end == colon + 1 || *end != '\0' || r < 1 || r > MAX_REPEAT) {
+      publishStatus("error: invalid repeat count for %s", text);
+      return;
+    }
+    repeat = (int)r;
+  }
+
+  const IrCommand *cmd = findCommand(text);
+  if (!cmd) {
+    publishStatus("error: unknown command %s", text);
+    return;
+  }
+
+  for (int i = 0; i < repeat; i++) {
+    if (i > 0) delay(REPEAT_GAP_MS);
+    IrSender.sendNEC(cmd->address, cmd->command, 0);
+  }
+
+  char msg[48];
+  snprintf(msg, sizeof(msg), "ok: %s x%d", cmd->name, repeat);
+  publishStatus("%s", msg);
 }
 
 // ---------------------------------------------------------------------------
@@ -59,17 +89,15 @@ void onMqttMessage(char *receivedTopic, byte *payload, unsigned int length) {
   }
   memcpy(buf, payload, length);
   buf[length] = '\0';
-  Serial.printf("[MQTT] %s: %s\n", receivedTopic, buf);
 
-  char *end;
-  long value = strtol(buf, &end, 10);
-  while (*end == ' ' || *end == '\r' || *end == '\n') end++;
-  if (end == buf || *end != '\0') {
-    Serial.println("[MQTT] Not a number, ignored");
-    mqtt.publish(TOPIC_STATUS, "error: not a number");
-    return;
-  }
-  handleCommand((int)value);
+  // Trim surrounding whitespace (e.g. a trailing newline from a shell)
+  char *text = buf;
+  while (isspace((unsigned char)*text)) text++;
+  char *last = text + strlen(text);
+  while (last > text && isspace((unsigned char)last[-1])) *--last = '\0';
+
+  Serial.printf("[MQTT] %s: %s\n", receivedTopic, text);
+  handleCommand(text);
 }
 
 bool connectMqtt() {
