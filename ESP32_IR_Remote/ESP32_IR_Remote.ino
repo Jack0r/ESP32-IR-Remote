@@ -4,10 +4,15 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <PubSubClient.h>
+#include <ArduinoOTA.h>
 
 #include "config.h"
 #include "secrets.h" // Credentials, see secrets.example.h
 #include "commands.h"
+
+#ifndef OTA_PASSWORD
+#error "OTA_PASSWORD missing in secrets.h - see secrets.example.h"
+#endif
 
 // IRremote settings, must be defined before including the library
 #define DISABLE_CODE_FOR_RECEIVER // We only send, this saves flash and RAM
@@ -19,6 +24,7 @@ PubSubClient mqtt(wifiClient);
 
 unsigned long lastMqttAttempt = 0;
 unsigned long offlineSince    = 0; // 0 = currently online
+bool otaStarted               = false;
 
 // ---------------------------------------------------------------------------
 // Commands
@@ -121,11 +127,38 @@ bool connectMqtt() {
 // ---------------------------------------------------------------------------
 
 void startWifi() {
+  WiFi.setHostname(DEVICE_NAME); // must be set before WiFi.mode() on older ESP32 cores
   WiFi.mode(WIFI_STA);
-  WiFi.setHostname(DEVICE_NAME);
   WiFi.setAutoReconnect(true); // The ESP32 WiFi stack reconnects on its own, no blocking loop needed
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   Serial.printf("[WiFi] Connecting to %s\n", WIFI_SSID);
+}
+
+// ---------------------------------------------------------------------------
+// OTA updates (Arduino IDE: Tools > Port > network port "logi-ir-remote")
+// ---------------------------------------------------------------------------
+
+void startOta() {
+  ArduinoOTA.setHostname(DEVICE_NAME);
+  ArduinoOTA.setPassword(OTA_PASSWORD);
+  ArduinoOTA
+    .onStart([]() {
+      Serial.println("[OTA] Update started");
+      mqtt.publish(TOPIC_STATUS, "ota: update started");
+      mqtt.publish(TOPIC_AVAILABILITY, "offline", true);
+      mqtt.disconnect();
+    })
+    .onEnd([]() { Serial.println("[OTA] Done, restarting"); })
+    .onProgress([](unsigned int done, unsigned int total) {
+      static unsigned int lastPercent = 101;
+      unsigned int percent = total ? (unsigned int)((uint64_t)done * 100 / total) : 0;
+      if (percent != lastPercent && percent % 10 == 0) Serial.printf("[OTA] %u%%\n", percent);
+      lastPercent = percent;
+    })
+    .onError([](ota_error_t error) { Serial.printf("[OTA] Error %u\n", error); });
+  ArduinoOTA.begin();
+  otaStarted = true;
+  Serial.printf("[OTA] Ready as %s (%s)\n", DEVICE_NAME, WiFi.localIP().toString().c_str());
 }
 
 // ---------------------------------------------------------------------------
@@ -146,6 +179,12 @@ void setup() {
 
 void loop() {
   unsigned long now = millis();
+
+  // OTA needs WiFi only, so updates also work while the MQTT broker is down
+  if (WiFi.status() == WL_CONNECTED) {
+    if (!otaStarted) startOta();
+    ArduinoOTA.handle();
+  }
 
   if (WiFi.status() == WL_CONNECTED && mqtt.connected()) {
     offlineSince = 0;

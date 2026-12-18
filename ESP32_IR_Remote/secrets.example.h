@@ -11,3 +11,6 @@
 #define MQTT_PORT      1883
 #define MQTT_USER      "YOUR_MQTT_USER"
 #define MQTT_PASSWORD  "YOUR_MQTT_PASSWORD"
+
+// Password for over-the-air updates from the Arduino IDE (Tools > Port > network port)
+#define OTA_PASSWORD   "CHOOSE_AN_OTA_PASSWORD"
