@@ -1,0 +1,12 @@
+# Personal credentials - never commit. Copy secrets.example.h to secrets.h instead.
+secrets.h
+
+# Build output
+build/
+*.bin
+*.elf
+*.map
+
+# Editor / OS clutter
+.vscode/
+.DS_Store

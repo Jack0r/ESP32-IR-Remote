@@ -7,15 +7,17 @@
 #include "PinDefinitionsAndMore.h"
 #include <IRremote.hpp> // include the library
 
-// WiFi 
-const char *ssid        = "YOUR_WIFI_SSID";
-const char *password    = "YOUR_WIFI_PASSWORD";
+#include "secrets.h" // Credentials live here, see secrets.example.h
+
+// WiFi
+const char *ssid        = WIFI_SSID;
+const char *password    = WIFI_PASSWORD;
 // MQTT Broker
-const char *mqtt_broker = "192.168.0.10";
+const char *mqtt_broker = MQTT_HOST;
 const char *topic       = "logi/actions";
-const char *user        = "YOUR_MQTT_USER";
-const char *mqttpassword    = "YOUR_MQTT_PASSWORD";
-const int  mqtt_port    = 1883;
+const char *user        = MQTT_USER;
+const char *mqttpassword    = MQTT_PASSWORD;
+const int  mqtt_port    = MQTT_PORT;
 
 long lastReconnectAttempt = 0;
 
