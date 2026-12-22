@@ -1,4 +1,4 @@
-// ESP32 IR remote for Logitech speakers, controlled via MQTT.
+// ESP32 IR remote controlled via MQTT. IR codes are in commands.h (default: Logitech speakers).
 // Board: ESP32 Dev Module. Libraries: IRremote (Armin Joachimsmeyer), PubSubClient (Nick O'Leary).
 
 #include <Arduino.h>
@@ -8,7 +8,6 @@
 
 #include "config.h"
 #include "secrets.h" // Credentials, see secrets.example.h
-#include "commands.h"
 
 #ifndef OTA_PASSWORD
 #error "OTA_PASSWORD missing in secrets.h - see secrets.example.h"
@@ -18,6 +17,8 @@
 #define DISABLE_CODE_FOR_RECEIVER // We only send, this saves flash and RAM
 #define NO_LED_FEEDBACK_CODE      // No blinking of the onboard LED while sending
 #include <IRremote.hpp>
+
+#include "commands.h" // IR code table, needs the protocol names from IRremote.hpp
 
 WiFiClient wifiClient;
 PubSubClient mqtt(wifiClient);
@@ -51,6 +52,13 @@ const IrCommand *findCommand(const char *key) {
   return nullptr;
 }
 
+// Sends one button press
+void sendIr(const IrCommand &cmd) {
+  // Sony devices only react if the frame arrives at least three times
+  int frameRepeats = (cmd.protocol == SONY) ? 2 : 0;
+  IrSender.write(cmd.protocol, cmd.address, cmd.command, frameRepeats);
+}
+
 // Accepts "<number|name>" or "<number|name>:<repeat>", e.g. "5", "vol_up", "vol_up:5"
 void handleCommand(char *text) {
   int repeat = 1;
@@ -74,7 +82,7 @@ void handleCommand(char *text) {
 
   for (int i = 0; i < repeat; i++) {
     if (i > 0) delay(REPEAT_GAP_MS);
-    IrSender.sendNEC(cmd->address, cmd->command, 0);
+    sendIr(*cmd);
   }
 
   char msg[48];
