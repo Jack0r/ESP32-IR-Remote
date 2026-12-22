@@ -134,3 +134,11 @@ mosquitto_sub -h <broker> -u <user> -P <password> -t 'logi/#' -v
 | `ESP32_IR_Remote/commands.h` | IR code table |
 | `ESP32_IR_Remote/config.h` | Pin, device name, topics, timings |
 | `ESP32_IR_Remote/secrets.example.h` | Template for your `secrets.h` |
+
+## License
+
+Copyright (C) 2026 Jack0r
+
+Licensed under the [GNU General Public License v3.0](LICENSE): you may use,
+change and share this project. If you share a changed version, its source code
+must be available under the same license.
